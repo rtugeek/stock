@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { WidgetWrapper, useWidgetStorage, useWidgetProxyConfig, useWidget } from '@widget-js/react'
 import { createGlobalStyle } from 'styled-components'
 import { Badge } from '@/components/ui/badge'
@@ -65,7 +65,15 @@ function MiniCoinChart({ data, isUp, color }: { data: number[]; isUp: boolean; c
     const H = rect.height
     ctx.clearRect(0, 0, W, H)
 
-    const values = data.length > 0 ? data : Array.from({ length: 48 }, (_, i) => 50 + Math.sin(i / 3) * 5 + Math.random() * 3)
+    const values = data.filter(value => Number.isFinite(value) && value > 0)
+    if (values.length === 0) return
+    if (values.length === 1) {
+      ctx.beginPath()
+      ctx.arc(W / 2, H / 2, 2, 0, Math.PI * 2)
+      ctx.fillStyle = color
+      ctx.fill()
+      return
+    }
     const max = Math.max(...values)
     const min = Math.min(...values)
     const range = max - min || 1
@@ -97,16 +105,6 @@ function MiniCoinChart({ data, isUp, color }: { data: number[]; isUp: boolean; c
   }, [data, color])
 
   return <canvas ref={canvasRef} className="w-full h-full block" />
-}
-
-function generateCoinChartData(basePrice: number, points = 48): number[] {
-  const data: number[] = []
-  let val = basePrice
-  for (let i = 0; i < points; i++) {
-    val += (Math.random() - 0.48) * (basePrice * 0.006)
-    data.push(Number(val.toFixed(4)))
-  }
-  return data
 }
 
 interface CoinTickerState {
@@ -161,50 +159,44 @@ export default function CoinSmallWidgetView() {
     open24h: '0',
   }))
 
-  const [chartData, setChartData] = useState<number[]>(() => generateCoinChartData(100))
+  const [chartData, setChartData] = useState<number[]>([])
   const [loading, setLoading] = useState(true)
 
-  const fetchTicker = useCallback(async () => {
-    try {
-      const t: IndexTicker | null = await CoinApi.getIndexTicker(coinType as string)
-      if (!t) return
-      const open = Number.parseFloat(t.open24h || t.sodUtc8 || '0')
-      const last = Number.parseFloat(t.idxPx || '0')
-      const rate = open === 0 ? 0 : ((last - open) / open) * 100
-      const isUp = rate >= 0
-      const { color } = getColorByValue(isUp)
-      setTicker({
-        last: t.idxPx,
-        rate24h: rate,
-        rateText: `${isUp ? '+' : ''}${rate.toFixed(2)}%`,
-        isUp,
-        color,
-        open24h: t.open24h || t.sodUtc8 || '0',
-      })
-      setChartData((prev) => {
-        const nd = [...prev.slice(1)]
-        nd.push(last)
-        return nd
-      })
-      setLoading(false)
-    }
-    catch {
-      // ignore
-    }
-  }, [coinType, getColorByValue])
-
   useEffect(() => {
-    const basePrice = Number.parseFloat(ticker.last) || 100
-    setChartData(generateCoinChartData(basePrice))
+    setTicker({ last: '--', rate24h: 0, rateText: '--', isUp: true, color: '#ffffff', open24h: '0' })
+    setChartData([])
     setLoading(true)
-    fetchTicker()
-  }, [coinType]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [coinType])
 
   useEffect(() => {
+    let active = true
+    let inFlight = false
+    const fetchTicker = async () => {
+      if (inFlight) return
+      inFlight = true
+      try {
+        const t: IndexTicker | null = await CoinApi.getIndexTicker(coinType as string)
+        if (!active || !t) return
+        const open = Number(t.open24h || t.sodUtc8)
+        const last = Number(t.idxPx)
+        if (!Number.isFinite(open) || open <= 0 || !Number.isFinite(last) || last <= 0) return
+        const rate = ((last - open) / open) * 100
+        const isUp = rate >= 0
+        setTicker({
+          last: t.idxPx, rate24h: rate, rateText: `${isUp ? '+' : ''}${rate.toFixed(2)}%`,
+          isUp, color: getColorByValue(isUp).color, open24h: String(open),
+        })
+        setChartData(previous => [...previous, last].slice(-48))
+      } finally {
+        inFlight = false
+        if (active) setLoading(false)
+      }
+    }
+    void fetchTicker()
     const intervalMs = Math.max(3000, Number.parseInt(refreshInterval, 10) || 60000)
     const timer = setInterval(fetchTicker, intervalMs)
-    return () => clearInterval(timer)
-  }, [fetchTicker, refreshInterval])
+    return () => { active = false; clearInterval(timer) }
+  }, [coinType, refreshInterval, getColorByValue])
 
   return (
     <WidgetWrapper>
@@ -251,11 +243,13 @@ export default function CoinSmallWidgetView() {
         className="px-4 text-2xl font-light leading-none tabular-nums"
         style={{ color: ticker.color }}
       >
-        {loading ? '...' : `$${formatNumber(ticker.last)}`}
+        {loading ? '...' : Number(ticker.last) > 0 ? `$${formatNumber(ticker.last)}` : '--'}
       </div>
 
-      <div className="flex-1 px-2 pt-1 pb-3 min-h-0">
-        <MiniCoinChart data={chartData} isUp={ticker.isUp} color={ticker.color} />
+      <div className="flex-1 px-2 pt-1 pb-3 min-h-0" title="本次打开后的真实报价走势">
+        {chartData.length === 0
+          ? <div className="flex h-full items-center justify-center text-xs opacity-60">暂无走势</div>
+          : <MiniCoinChart data={chartData} isUp={ticker.isUp} color={ticker.color} />}
       </div>
       </div>
     </WidgetWrapper>

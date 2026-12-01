@@ -16,6 +16,7 @@ interface BiQuoteTick {
   timestamp: string
   stale: boolean
   marketState: string
+  quoteAgeSeconds?: number
 }
 
 type BiQuoteResponse = Record<string, BiQuoteTick>
@@ -28,6 +29,15 @@ export interface MetalPrice {
   updatedAt: string
   stale: boolean
   marketState: string
+  quoteAgeSeconds?: number
+}
+
+export function getMetalQuoteStatus(quote: MetalPrice, now = Date.now()): string {
+  if (quote.marketState === 'closed') return '已收盘'
+  const timestamp = Date.parse(quote.updatedAt)
+  if (quote.marketState !== 'open' || quote.stale || !Number.isFinite(timestamp)
+    || now - timestamp > 120000 || (quote.quoteAgeSeconds ?? 0) > 120) return '旧报价'
+  return ''
 }
 
 export class MetalApi {
@@ -53,6 +63,7 @@ export class MetalApi {
         updatedAt: tick.timestamp,
         stale: tick.stale,
         marketState: tick.marketState,
+        quoteAgeSeconds: tick.quoteAgeSeconds,
       }
     })
   }

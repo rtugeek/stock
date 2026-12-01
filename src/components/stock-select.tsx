@@ -2,6 +2,7 @@ import * as React from 'react'
 import { useState, useRef, useEffect } from 'react'
 import { TrendingUp, TrendingDown, Loader2 } from 'lucide-react'
 import type { Stock } from '@/model/Stock'
+import { getStockKey, type StockIdentity } from '@/model/stock-identity'
 import { StockApi } from '@/api/stock-api'
 import { Input } from '@/components/ui/input'
 import { ExchangeTag } from '@/components/exchange-tag'
@@ -12,7 +13,7 @@ interface StockSelectProps {
   onSelect: (stock: Stock) => void
   placeholder?: string
   className?: string
-  existingCodes?: string[]
+  existingStocks?: StockIdentity[]
   clearOnSelect?: boolean
 }
 
@@ -20,7 +21,7 @@ export function StockSelect({
   onSelect,
   placeholder = '输入代码或名称',
   className,
-  existingCodes = [],
+  existingStocks = [],
   clearOnSelect = true,
 }: StockSelectProps) {
   const [keyword, setKeyword] = useState('')
@@ -136,11 +137,11 @@ export function StockSelect({
           style={{ maxHeight: 240 }}
         >
           {options.map((stock) => {
-            const exists = existingCodes.includes(stock.code)
+            const exists = existingStocks.some(existing => getStockKey(existing) === getStockKey(stock))
 
             return (
               <div
-                key={`${stock.exchange}:${stock.type}:${stock.code}`}
+                key={getStockKey(stock)}
                 className={cn(
                   'flex items-center gap-2 px-2 py-2 transition-colors',
                   exists

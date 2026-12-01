@@ -86,6 +86,11 @@ test('backup routing preserves stock/index identity, US exchanges, suffixes and 
     [{ code: 'IBM', exchange: 'NYSE' }, '106.IBM'], [{ code: 'SPY', exchange: 'AMEX' }, '107.SPY'],
     [{ code: 'BRK.B', exchange: 'NYSE' }, '106.BRK_B'], [{ code: 'BRK_B', exchange: 'NYSE' }, '106.BRK_B'],
     ['AAPL.OQ', '105.AAPL'], ['IBM.N', '106.IBM'],
+    [{ code: 'HSI', exchange: 'HK', type: 'index' }, '100.HSI'],
+    [{ code: 'HSTECH', exchange: 'HK', type: 'index' }, '124.HSTECH'],
+    [{ code: 'DJIA', exchange: 'US', type: 'index' }, '100.DJIA'],
+    [{ code: 'NDX', exchange: 'US', type: 'index' }, '100.NDX'],
+    [{ code: 'DJIA', exchange: 'AMEX', type: 'stock' }, '107.DJIA'],
   ]
   respond = config => {
     if (!config.url?.includes('eastmoney.com')) throw new Error('Tencent unavailable')

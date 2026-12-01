@@ -55,7 +55,6 @@ export default function StockItem({ stock, idx, isLast, metricMode, refreshInter
 
   return (
     <div
-      key={stock.code}
       className={cn(
         'drag-handle grid grid-cols-[100px_60px_minmax(52px,1fr)_64px] items-center gap-x-2 py-2 px-2 rounded-xl cursor-grab active:cursor-grabbing transition-colors hover:bg-white/5',
         !isLast && ''

@@ -9,6 +9,17 @@ const CACHE_TTL = 15_000
 const cache = new Map<string, { expires: number; value: unknown }>()
 const pending = new Map<string, Promise<unknown>>()
 
+// These are index identifiers, not US stock tickers (DJIA is also an unrelated ETF).
+const GLOBAL_INDICES: Record<string, { exchange: string; symbol: string; market: number }> = {
+  HSI: { exchange: 'HK', symbol: 'hkHSI', market: 100 },
+  HSCEI: { exchange: 'HK', symbol: 'hkHSCEI', market: 100 },
+  HSTECH: { exchange: 'HK', symbol: 'hkHSTECH', market: 124 },
+  DJIA: { exchange: 'US', symbol: 'us.DJI', market: 100 },
+  NDX: { exchange: 'US', symbol: 'us.IXIC', market: 100 },
+  NDX100: { exchange: 'US', symbol: 'us.NDX', market: 100 },
+  SPX: { exchange: 'US', symbol: 'us.INX', market: 100 },
+}
+
 async function cached<T>(key: string, fetcher: () => Promise<T>): Promise<T> {
   const hit = cache.get(key)
   if (hit && hit.expires > Date.now()) return hit.value as T
@@ -39,6 +50,8 @@ function security(input: StockIdentifier) {
   }
   code = code.replace(/\.(OQ|N|AM)$/, '')
   if (!/^[A-Z0-9._^-]+$/.test(code) || meta.type === 'block') throw new Error('不支持的证券代码')
+  const globalIndex = meta.type === 'index' ? GLOBAL_INDICES[code] : undefined
+  if (globalIndex) exchange = globalIndex.exchange
   if (!exchange) {
     if (/^\d{5}$/.test(code)) exchange = 'HK'
     else if (/^\d{6}$/.test(code)) {
@@ -48,7 +61,8 @@ function security(input: StockIdentifier) {
     } else exchange = 'US'
   }
   const prefix = ['SH', 'SZ', 'BJ', 'HK'].includes(exchange) ? exchange.toLowerCase() : 'us'
-  return { code, exchange, type: meta.type, prefix, symbol: `${prefix}${prefix === 'us' ? code.replace(/_/g, '.') : code}` }
+  return { code, exchange, type: meta.type, prefix, globalIndex,
+    symbol: globalIndex?.symbol ?? `${prefix}${prefix === 'us' ? code.replace(/_/g, '.') : code}` }
 }
 
 type Security = ReturnType<typeof security>
@@ -207,14 +221,18 @@ export class StockApi {
     const response = await cached(`search:${term}`, () => searchRequest(term))
     const table = response.QuotationCodeTable
     if (!table || table.Status !== 0) throw new Error('股票搜索暂不可用')
-    return (table.Data ?? []).filter(item => ['0', '1', '105', '106', '107', '116'].includes(String(item.MktNum)))
-      .map(item => {
+    return (table.Data ?? []).flatMap(item => {
         const market = String(item.MktNum)
+        const index = GLOBAL_INDICES[item.Code.toUpperCase()]
+        if (index && market === String(index.market) && item.SecurityTypeName.includes('指数')) {
+          return [emptyStock(item.Code, item.Name, index.exchange, 'index')]
+        }
+        if (!['0', '1', '105', '106', '107', '116'].includes(market)) return []
         const exchange = market === '1' ? 'SH' : market === '0' ? (item.SecurityTypeName.includes('京') ? 'BJ' : 'SZ')
           : market === '116' ? 'HK' : market === '106' ? 'NYSE' : market === '107' ? 'AMEX' : 'NASDAQ'
         const type = item.Classify === 'Index' || item.SecurityTypeName.includes('指数') ? 'index'
           : /基金|ETF|LOF/.test(item.SecurityTypeName) || item.Classify === 'Fund' ? 'fund' : 'stock'
-        return emptyStock(item.Code, item.Name, exchange, type)
+        return [emptyStock(item.Code, item.Name, exchange, type)]
       })
   }
 
@@ -305,7 +323,7 @@ export class StockApi {
   private static async getEastMoneyQuotationMinute(ref: Security): Promise<Quotation> {
     const markets: Record<string, number> = { SH: 1, SZ: 0, BJ: 0, HK: 116, NASDAQ: 105, NSD: 105, NYSE: 106, AMEX: 107 }
     const code = ref.prefix === 'us' ? ref.code.replace(/\./g, '_') : ref.code
-    let market = markets[ref.exchange]
+    let market = ref.globalIndex?.market ?? markets[ref.exchange]
     if (market === undefined && ref.prefix === 'us') {
       // Old saved selections may only have "US". Resolve the exact ticker, never guess Nasdaq.
       const matches = await this.search(code)

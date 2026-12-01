@@ -6,6 +6,14 @@ Stock quotes use Tencent Finance; intraday charts prefer Tencent and automatical
 
 Stock adapter checks: `pnpm exec esno --test tests/stock-api.test.ts tests/stock-api-fallback.test.ts`. Live network checks: `pnpm exec esno tests/stock-api.live.ts`. Forced-fallback live checks: `pnpm exec esno tests/stock-api-fallback.live.ts` (only Tencent is mocked as unavailable; Eastmoney requests use the real network).
 
+Saved selections use exchange, security type and code together as their identity; legacy code-only records migrate on access while retaining holdings and order. Holding edits are applied with “保存并关闭”; failures keep the settings window open for retry. The stock refresh interval is saved per widget and shared with its settings window. Checks: `pnpm exec esno --test tests/self-select-stock-repository.test.ts`.
+
+Supported overseas indices are HSI, HSCEI, HSTECH, DJIA, NDX (Nasdaq Composite), NDX100 and SPX. Their quote and fallback identifiers are mapped separately from stocks, including the unrelated DJIA ETF. Other global index markets are currently excluded. Live checks: `pnpm exec esno tests/stock-indices.live.ts`.
+
+Small cryptocurrency charts start empty and accumulate up to 48 real quotes from the current session; changing the currency clears the previous series. The main cryptocurrency list restores subscriptions after disconnects with exponential retry delays up to 30 seconds, and shows a reconnecting indicator while retaining its last quotes. Checks: `pnpm exec esno --test tests/coin-ticker-stream.test.ts`.
+
+Metal widgets retain provider market state, timestamps and quote age. Closed markets, stale quotes, quotes older than two minutes and refresh failures are visibly marked while the last successful prices remain available. Checks: `pnpm exec esno --test tests/metal-api.test.ts`.
+
 US sparklines use Tencent's `usMinute/query` endpoint. Its generic `minute/query` endpoint can return a successful response containing only a single US quote snapshot, which cannot form a line. The regression and live checks require multiple valid points and cover Nasdaq, NYSE, and US ETFs.
 
 Eastmoney fallback uses `push2his.eastmoney.com/api/qt/stock/trends2/get` independently of Tencent. It resolves legacy US tickers to the correct exchange, maps share classes such as `BRK.B` to `BRK_B`, and converts US timestamps from Beijing time to New York time with daylight saving adjustments. Both adapters preserve already-decimal prices. Backup trading status is shown as unknown because this endpoint's status values are not mapped.

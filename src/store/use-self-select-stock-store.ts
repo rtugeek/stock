@@ -1,10 +1,11 @@
 import { create } from 'zustand'
 import type { Stock } from '@/model/Stock'
 import type { StockType } from '@/model/Stock'
+import type { StockHoldings, StockIdentity } from '@/model/stock-identity'
 import { selfSelectStockRepository } from '@/data/self-select-stock-repository'
 
 interface BroadcastEvent {
-  event: 'save' | 'saveOrder' | 'delete'
+  event: 'save' | 'saveOrder' | 'delete' | 'clear'
   payload: any
 }
 
@@ -14,7 +15,8 @@ interface SelfSelectStockState {
   loadAll: () => Promise<void>
   saveStock: (stock: Stock) => Promise<void>
   saveOrder: (stocks: Stock[]) => Promise<void>
-  deleteStock: (code: string) => Promise<void>
+  updateHolding: (stock: StockIdentity, holdings: StockHoldings) => Promise<void>
+  deleteStock: (stock: StockIdentity) => Promise<void>
   clearAll: () => Promise<void>
   selectStocksByTypes: (types: StockType[]) => Stock[]
 }
@@ -82,8 +84,14 @@ export const useSelfSelectStockStore = create<SelfSelectStockState>((set, get) =
     }
   },
 
-  deleteStock: async (code: string) => {
-    await selfSelectStockRepository.remove(code)
+  updateHolding: async (stock, holdings) => {
+    await selfSelectStockRepository.updateHolding(stock, holdings)
+    set({ stocks: await selfSelectStockRepository.all() })
+    getBroadcastChannel()?.postMessage({ event: 'save', payload: stock })
+  },
+
+  deleteStock: async (stock: StockIdentity) => {
+    await selfSelectStockRepository.remove(stock)
     const stocks = await selfSelectStockRepository.all()
     set({ stocks })
 
@@ -91,7 +99,7 @@ export const useSelfSelectStockStore = create<SelfSelectStockState>((set, get) =
     if (channel) {
       const event: BroadcastEvent = {
         event: 'delete',
-        payload: { code },
+        payload: stock,
       }
       channel.postMessage(event)
     }
@@ -100,6 +108,7 @@ export const useSelfSelectStockStore = create<SelfSelectStockState>((set, get) =
   clearAll: async () => {
     await selfSelectStockRepository.clear()
     set({ stocks: [] })
+    getBroadcastChannel()?.postMessage({ event: 'clear' })
   },
 
   selectStocksByTypes: (types: StockType[]) => {
@@ -111,7 +120,11 @@ if (typeof window !== 'undefined') {
   const channel = getBroadcastChannel()
   if (channel) {
     channel.onmessage = async () => {
-      await useSelfSelectStockStore.getState().loadAll()
+      try {
+        await useSelfSelectStockStore.getState().loadAll()
+      } catch (error) {
+        console.error('同步自选失败', error)
+      }
     }
   }
 }

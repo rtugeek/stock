@@ -48,7 +48,7 @@ export default function CoinMediumWidgetView() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [proxyConfig.protocol, proxyConfig.host, proxyConfig.port])
 
-  const { tickers } = useCoinTickers(Coins)
+  const { tickers, connectionState } = useCoinTickers(Coins)
 
   return (
     <WidgetWrapper>
@@ -58,6 +58,11 @@ export default function CoinMediumWidgetView() {
         style={{ color: 'var(--widget-color, #ffffff)' }}
       >
       <div className="flex flex-col gap-4 p-4">
+        {connectionState !== 'open' && (
+          <p role="status" className="text-xs opacity-70">
+            {Object.keys(tickers).length ? '行情重连中，显示上次报价' : '正在连接行情…'}
+          </p>
+        )}
         {Coins.map((coin) => {
           const ccy = coin.ccy || 'BTC'
           const data = tickers[ccy]

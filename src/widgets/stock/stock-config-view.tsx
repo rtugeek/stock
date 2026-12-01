@@ -1,5 +1,5 @@
 import type { WidgetThemeOption } from '@widget-js/react'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ColumnDef } from '@tanstack/react-table'
 import { useWidgetStorage, useWidgetTheme, WidgetThemeForm, Window } from '@widget-js/react'
 import { useSelfSelectStockStore } from '@/store/use-self-select-stock-store'
@@ -24,6 +24,7 @@ import { ArrowDown, ArrowUp, ChevronDown, ChevronUp, Loader2, RefreshCw, Trash2 
 import { StockSelect } from '@/components/stock-select'
 import { cn, formatNumber } from '@/lib/utils'
 import type { Stock } from '@/model/Stock'
+import { getStockKey, type StockHoldings } from '@/model/stock-identity'
 
 const stockThemeOption: WidgetThemeOption = {
   useGlobalTheme: true,
@@ -49,21 +50,29 @@ interface StockConfigViewProps {
 }
 
 export default function StockConfigView({ open = true, onOpenChange, onSave }: StockConfigViewProps) {
-  const { stocks, loadAll, saveStock, saveOrder, deleteStock } = useSelfSelectStockStore()
+  const { stocks, loadAll, saveStock, saveOrder, updateHolding, deleteStock } = useSelfSelectStockStore()
   const { stockColor, setUpColorRed, setUpColorGreen } = useStockColorStore()
   const { widgetTheme, setWidgetTheme } = useWidgetTheme()
 
   const [widgetTitle, setWidgetTitle] = useWidgetStorage('stock-widget-title', '自选股票')
-  const [refreshInterval, setRefreshInterval] = useState('60000')
+  const [refreshInterval, setRefreshInterval] = useWidgetStorage('stock-refresh', '60000')
   const [localStocks, setLocalStocks] = useState<Stock[]>([])
   const [listLoading, setListLoading] = useState(false)
+  const [holdingEdits, setHoldingEdits] = useState<Record<string, StockHoldings>>({})
+  const [saving, setSaving] = useState(false)
+  const [saveError, setSaveError] = useState('')
+  const refreshRequest = useRef(0)
 
   useEffect(() => {
-    loadAll()
+    void loadAll().catch(() => setSaveError('读取自选失败，请重试'))
   }, [loadAll])
 
   const refreshAllStocks = useCallback(async (stockList: Stock[]) => {
-    if (stockList.length === 0) return
+    const request = ++refreshRequest.current
+    if (stockList.length === 0) {
+      setListLoading(false)
+      return
+    }
     setListLoading(true)
     try {
       const results = await Promise.allSettled(
@@ -82,35 +91,37 @@ export default function StockConfigView({ open = true, onOpenChange, onSave }: S
         }
         return original
       })
-      setLocalStocks(refreshed)
+      if (request === refreshRequest.current) setLocalStocks(refreshed)
     } finally {
-      setListLoading(false)
+      if (request === refreshRequest.current) setListLoading(false)
     }
   }, [])
 
   useEffect(() => {
-    if (stocks.length > 0) {
-      setLocalStocks(stocks)
-      refreshAllStocks(stocks)
-    } else {
-      setLocalStocks([])
-    }
+    setLocalStocks(stocks)
+    void refreshAllStocks(stocks)
+    return () => { refreshRequest.current++ }
   }, [stocks, refreshAllStocks])
 
   const handleAddStock = async (stock: Stock) => {
-    if (!localStocks.find((s) => s.code === stock.code)) {
+    if (!localStocks.find((s) => getStockKey(s) === getStockKey(stock))) {
       setLocalStocks([...localStocks, stock])
       await saveStock(stock)
     }
   }
 
-  const handleDeleteStock = async (code: string) => {
-    setLocalStocks(localStocks.filter((s) => s.code !== code))
-    await deleteStock(code)
+  const handleDeleteStock = async (stock: Stock) => {
+    const key = getStockKey(stock)
+    await deleteStock(stock)
+    setHoldingEdits(previous => {
+      const next = { ...previous }
+      delete next[key]
+      return next
+    })
   }
 
-  const handleMoveStock = async (code: string, direction: -1 | 1) => {
-    const currentIndex = localStocks.findIndex((stock) => stock.code === code)
+  const handleMoveStock = async (stock: Stock, direction: -1 | 1) => {
+    const currentIndex = localStocks.findIndex((item) => getStockKey(item) === getStockKey(stock))
     const targetIndex = currentIndex + direction
     if (currentIndex < 0 || targetIndex < 0 || targetIndex >= localStocks.length) return
 
@@ -123,10 +134,30 @@ export default function StockConfigView({ open = true, onOpenChange, onSave }: S
     await saveOrder(stocksWithOrder)
   }
 
-  const updateHoldingField = (code: string, field: 'holdingShares' | 'holdingPrice', value: string) => {
-    setLocalStocks((prev) =>
-      prev.map((s) => (s.code === code ? { ...s, [field]: Number.parseFloat(value) || 0 } : s))
-    )
+  const updateHoldingField = (stock: Stock, field: keyof StockHoldings, value: string) => {
+    const key = getStockKey(stock)
+    setHoldingEdits(previous => ({
+      ...previous,
+      [key]: { ...previous[key], [field]: value === '' ? 0 : Number(value) },
+    }))
+  }
+
+  const saveAndClose = async () => {
+    setSaving(true)
+    setSaveError('')
+    try {
+      for (const stock of localStocks) {
+        const edits = holdingEdits[getStockKey(stock)]
+        if (edits) await updateHolding(stock, edits)
+      }
+      setHoldingEdits({})
+      onSave?.(true)
+      window.close()
+    } catch (error) {
+      setSaveError(error instanceof Error ? error.message : '保存持仓失败，请重试')
+    } finally {
+      setSaving(false)
+    }
   }
 
   const stockColumns = useMemo<ColumnDef<DataTableFeatures, Stock, any>[]>(() => [
@@ -168,8 +199,9 @@ export default function StockConfigView({ open = true, onOpenChange, onSave }: S
             min={0}
             step="0.01"
             className="h-8 w-full text-sm tabular-nums"
-            value={stock.holdingShares ?? 0}
-            onChange={(e) => updateHoldingField(stock.code, 'holdingShares', e.target.value)}
+            disabled={saving}
+            value={holdingEdits[getStockKey(stock)]?.holdingShares ?? stock.holdingShares ?? 0}
+            onChange={(e) => updateHoldingField(stock, 'holdingShares', e.target.value)}
           />
         )
       },
@@ -186,8 +218,9 @@ export default function StockConfigView({ open = true, onOpenChange, onSave }: S
             min={0}
             step="0.01"
             className="h-8 w-full text-sm tabular-nums"
-            value={stock.holdingPrice ?? 0}
-            onChange={(e) => updateHoldingField(stock.code, 'holdingPrice', e.target.value)}
+            disabled={saving}
+            value={holdingEdits[getStockKey(stock)]?.holdingPrice ?? stock.holdingPrice ?? 0}
+            onChange={(e) => updateHoldingField(stock, 'holdingPrice', e.target.value)}
           />
         )
       },
@@ -197,17 +230,17 @@ export default function StockConfigView({ open = true, onOpenChange, onSave }: S
       header: () => <div className="text-center font-semibold text-base">操作</div>,
       cell: ({ row }: any) => {
         const stock = row.original as Stock
-        const stockIndex = localStocks.findIndex((item) => item.code === stock.code)
+        const stockIndex = localStocks.findIndex((item) => getStockKey(item) === getStockKey(stock))
         return (
           <div className="flex items-center justify-center gap-0.5">
             <Button
               variant="ghost"
               size="icon"
               className="h-7 w-7"
-              disabled={stockIndex <= 0}
+              disabled={saving || stockIndex <= 0}
               title="上移"
               aria-label={`上移 ${stock.name}`}
-              onClick={() => handleMoveStock(stock.code, -1)}
+              onClick={() => handleMoveStock(stock, -1)}
             >
               <ChevronUp className="h-4 w-4" />
             </Button>
@@ -215,10 +248,10 @@ export default function StockConfigView({ open = true, onOpenChange, onSave }: S
               variant="ghost"
               size="icon"
               className="h-7 w-7"
-              disabled={stockIndex < 0 || stockIndex >= localStocks.length - 1}
+              disabled={saving || stockIndex < 0 || stockIndex >= localStocks.length - 1}
               title="下移"
               aria-label={`下移 ${stock.name}`}
-              onClick={() => handleMoveStock(stock.code, 1)}
+              onClick={() => handleMoveStock(stock, 1)}
             >
               <ChevronDown className="h-4 w-4" />
             </Button>
@@ -228,7 +261,8 @@ export default function StockConfigView({ open = true, onOpenChange, onSave }: S
               className="h-7 w-7 text-destructive hover:text-destructive"
               title="删除"
               aria-label={`删除 ${stock.name}`}
-              onClick={() => handleDeleteStock(stock.code)}
+              disabled={saving}
+              onClick={() => handleDeleteStock(stock)}
             >
               <Trash2 className="h-4 w-4" />
             </Button>
@@ -236,12 +270,13 @@ export default function StockConfigView({ open = true, onOpenChange, onSave }: S
         )
       },
     },
-  ], [localStocks])
+  ], [localStocks, holdingEdits, saving])
 
   const footer = (
     <div className="flex flex-wrap justify-end gap-3">
-      <Button type="button" onClick={() => window.close()}>
-        关闭
+      {saveError && <p role="alert" className="mr-auto text-sm text-destructive">{saveError}</p>}
+      <Button type="button" disabled={saving} onClick={() => void saveAndClose()}>
+        {saving ? '保存中…' : '保存并关闭'}
       </Button>
     </div>
   )
@@ -351,7 +386,7 @@ export default function StockConfigView({ open = true, onOpenChange, onSave }: S
                   <StockSelect
                     onSelect={handleAddStock}
                     placeholder="搜索代码/名称添加"
-                    existingCodes={localStocks.map((s) => s.code)}
+                    existingStocks={localStocks}
                     clearOnSelect={false}
                   />
                 </div>

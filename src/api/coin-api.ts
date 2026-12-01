@@ -43,7 +43,9 @@ export class CoinApi {
 
   static async getIndexTicker(instId: string): Promise<IndexTicker | null> {
     try {
-      const res = await axios.get(`https://www.okx.com/api/v5/market/index-tickers?instId=${instId}`)
+      const res = await axios.get('https://www.okx.com/api/v5/market/index-tickers', {
+        params: { instId }, timeout: 10000,
+      })
       if (res.data?.code === '0' && res.data?.data?.length > 0) {
         return res.data.data[0] as IndexTicker
       }

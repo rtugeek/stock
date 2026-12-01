@@ -98,6 +98,23 @@ test('intraday data preserves previous close and skips invalid points', async ()
   assert.equal(result.update.text, '2026-11-30 16:14:48')
 })
 
+test('global index search keeps supported indices distinct from identically named US securities', async () => {
+  respond = () => ({ QuotationCodeTable: { Status: 0, Data: [
+    { Code: 'HSI', Name: '恒生指数', MktNum: '100', SecurityTypeName: '指数', Classify: 'HK' },
+    { Code: 'HSTECH', Name: '恒生科技指数', MktNum: '124', SecurityTypeName: '指数', Classify: 'UniversalIndex' },
+    { Code: 'DJIA', Name: '道琼斯', MktNum: '100', SecurityTypeName: '指数', Classify: 'UniversalIndex' },
+    { Code: 'DJIA', Name: 'Global X ETF', MktNum: '107', SecurityTypeName: '美股', Classify: 'UsStock' },
+    { Code: 'UNKNOWN', Name: 'Unmapped index', MktNum: '100', SecurityTypeName: '指数', Classify: 'UniversalIndex' },
+  ] } })
+  const results = await StockApi.search('global indices')
+  assert.deepEqual(results.map(item => [item.code, item.exchange, item.type]), [
+    ['HSI', 'HK', 'index'], ['HSTECH', 'HK', 'index'], ['DJIA', 'US', 'index'], ['DJIA', 'AMEX', 'stock'],
+  ])
+  respond = config => quoteBuffer(config.params.q)
+  for (const result of results) await StockApi.getStock(result)
+  assert.deepEqual(requests.slice(1).map(request => request.params.q), ['hkHSI', 'hkHSTECH', 'us.DJI', 'usDJIA'])
+})
+
 test('HK intraday data uses share volumes and keeps the provider trading status', async () => {
   respond = () => ({ code: 0, data: { hk01810: {
     data: { date: '20261130', data: ['0930 27.680 610716 16904632.800', '0931 27.700 700000 19390000'] },

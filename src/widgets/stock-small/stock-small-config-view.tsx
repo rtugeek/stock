@@ -110,7 +110,6 @@ export default function StockSmallConfigView({ open = true, onOpenChange, onSave
                 <StockSelect
                   onSelect={handleSelect}
                   placeholder="搜索代码/名称选择"
-                  existingCodes={[]}
                   clearOnSelect={false}
                 />
               </div>

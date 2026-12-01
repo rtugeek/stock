@@ -5,6 +5,7 @@ import { ArrowLeftRight, RefreshCw, Settings } from 'lucide-react'
 import { useSelfSelectStockStore } from '@/store/use-self-select-stock-store'
 import { useStockColorStore } from '@/store/use-stock-color-store'
 import type { Stock } from '@/model/Stock'
+import { getStockKey } from '@/model/stock-identity'
 import Sortable from 'sortablejs'
 import { WidgetApi } from '@widget-js/core'
 import { StockApi } from '@/api/stock-api'
@@ -62,11 +63,13 @@ export default function StockWidgetView() {
   const { getColorByValue, getUpColor, getDownColor, toggleStockColor, isUpColorRed } = useStockColorStore()
   const sortableRef = useRef<HTMLDivElement>(null)
   const [showSettings, setShowSettings] = useState(false)
-  const [refreshInterval, setRefreshInterval] = useState<number>(60000)
+  const [storedRefreshInterval] = useWidgetStorage('stock-refresh', '60000')
+  const refreshInterval = Math.max(30000, Number(storedRefreshInterval) || 60000)
   const [localStocks, setLocalStocks] = useState<Stock[]>([])
   const [loading, setLoading] = useState(false)
   const [metricMode, setMetricMode] = useState<StockMetricMode>('changePercent')
   const [widgetTitle] = useWidgetStorage('stock-widget-title', '自选股票')
+  const refreshRequest = useRef(0)
 
   const metricModeIndex = METRIC_MODE_OPTIONS.findIndex((option) => option.value === metricMode)
   const currentMetricLabel = METRIC_MODE_OPTIONS[metricModeIndex].label
@@ -77,7 +80,11 @@ export default function StockWidgetView() {
   }
 
   const refreshAllStocks = useCallback(async (stockList: Stock[]) => {
-    if (stockList.length === 0) return
+    const request = ++refreshRequest.current
+    if (stockList.length === 0) {
+      setLoading(false)
+      return
+    }
     setLoading(true)
     try {
       const results = await Promise.allSettled(
@@ -96,25 +103,22 @@ export default function StockWidgetView() {
         }
         return original
       })
-      setLocalStocks(refreshed)
+      if (request === refreshRequest.current) setLocalStocks(refreshed)
     } finally {
-      setLoading(false)
+      if (request === refreshRequest.current) setLoading(false)
     }
   }, [])
 
   useEffect(() => {
-    loadAll()
+    void loadAll().catch(error => console.error('读取自选失败', error))
   }, [loadAll])
 
   useWidget()
 
   useEffect(() => {
-    if (stocks.length > 0) {
-      setLocalStocks(stocks)
-      refreshAllStocks(stocks)
-    } else {
-      setLocalStocks([])
-    }
+    setLocalStocks(stocks)
+    void refreshAllStocks(stocks)
+    return () => { refreshRequest.current++ }
   }, [stocks, refreshAllStocks])
 
   useInterval(() => {
@@ -178,7 +182,7 @@ export default function StockWidgetView() {
         <div ref={sortableRef} className="flex-1 overflow-y-auto px-2 pb-3 space-y-1.5 mt-1">
           {localStocks.map((stock, idx) => (
             <StockItem
-              key={stock.code}
+              key={getStockKey(stock)}
               stock={stock}
               idx={idx}
               isLast={idx === localStocks.length - 1}
