@@ -1,4 +1,8 @@
-import type { NewMarketData } from '@/api/eastmoney-stock-api'
+export interface NewMarketData {
+  headers: string[]
+  keys: string[]
+  marketData: { date: string; p: string }[]
+}
 
 export interface PankouInfos {
   indicatorTitle: string
@@ -87,6 +91,7 @@ export interface TradingCounter {
 }
 
 export class Quotation {
+  provider?: 'tencent' | 'eastmoney'
   pankouinfos: PankouInfos
   askinfos: AskInfo[]
   buyinfos: BuyInfo[]
@@ -103,6 +108,7 @@ export class Quotation {
   newMarketData: NewMarketData
 
   constructor(data: any) {
+    this.provider = data.provider
     this.pankouinfos = data.pankouinfos
     this.askinfos = data.askinfos || []
     this.buyinfos = data.buyinfos || []

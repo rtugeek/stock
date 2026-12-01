@@ -1,64 +1,63 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import type { QuotationGroup } from '@/api/eastmoney-stock-api'
-import type { Quotation } from '@/model/quotation'
-import { EastMoneyStockApi } from '@/api/eastmoney-stock-api'
+import { useCallback, useEffect, useState } from 'react'
+import type { StockType } from '@/model/Stock'
+import type { Quotation } from '@/model/Quotation'
+import { StockApi } from '@/api/stock-api'
 import { useInterval } from './use-interval'
 
 const inflight = new Map<string, Promise<Quotation>>()
 
-function inflightKey(code: string, group: QuotationGroup) {
-  return `${code}::${group}`
+function inflightKey(code: string, type: StockType) {
+  return `${code}::${type}`
 }
 
 export function useStockQuotation(
   code: string,
-  group: QuotationGroup = 'quotation_minute_ab',
+  type: StockType = 'stock',
   refreshInterval: number = 60000,
 ) {
   const [quotation, setQuotation] = useState<Quotation>()
   const [loading, setLoading] = useState(false)
-  const firstFetchDone = useRef(false)
 
   const refresh = useCallback(async () => {
-    const key = inflightKey(code, group)
+    const key = inflightKey(code, type)
     const existing = inflight.get(key)
     if (existing) {
       setLoading(true)
       try {
         const result = await existing
         setQuotation(result)
-        firstFetchDone.current = true
         return result
+      } catch (error) {
+        console.warn('Stock intraday data is unavailable', error)
       } finally {
         setLoading(false)
       }
     }
 
     setLoading(true)
-    const promise = EastMoneyStockApi.getQuotationMinute(code, group)
+    const promise = StockApi.getQuotationMinute({ code, type })
     inflight.set(key, promise)
 
     try {
       const result = await promise
       setQuotation(result)
-      firstFetchDone.current = true
       return result
+    } catch (error) {
+      console.warn('Stock intraday data is unavailable', error)
     } finally {
       setLoading(false)
       if (inflight.get(key) === promise) {
         inflight.delete(key)
       }
     }
-  }, [code, group])
+  }, [code, type])
 
   useEffect(() => {
     void refresh()
   }, [refresh])
 
   useInterval(() => {
-    if (firstFetchDone.current) {
-      void refresh()
-    }
+    void refresh()
   }, refreshInterval)
 
   return { quotation, loading, refresh }

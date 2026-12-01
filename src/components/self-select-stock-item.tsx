@@ -1,7 +1,7 @@
 import * as React from 'react'
 import { useState, useEffect } from 'react'
 import { GripVertical, Trash2, Edit3, Check, X } from 'lucide-react'
-import type { Stock } from '@/model/stock'
+import type { Stock } from '@/model/Stock'
 import { StockItem } from '@/components/stock-item'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'

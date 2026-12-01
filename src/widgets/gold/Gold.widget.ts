@@ -1,4 +1,4 @@
-import { Widget, WidgetKeyword } from '@widget-js/core'
+import { DeployMode, Widget, WidgetKeyword } from '@widget-js/core'
 
 const GoldWidget = new Widget({
   name: 'cn.stocks.widget.gold',
@@ -13,6 +13,8 @@ const GoldWidget = new Widget({
   maxWidth: 2,
   minHeight: 2,
   maxHeight: 2,
+  supportDeployMode: DeployMode.NORMAL | DeployMode.OVERLAP,
+  backgroundThrottling: false,
   previewImage: '/preview_gold.png',
   socialLinks: [
     { name: 'github', link: 'https://github.com/rtugeek/stock' },

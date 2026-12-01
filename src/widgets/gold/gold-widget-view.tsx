@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useWidget, WidgetWrapper } from '@widget-js/react'
 import { createGlobalStyle } from 'styled-components'
 import GoldChart from './gold-chart'
 import type { GoldChartHandle } from './gold-chart'
@@ -12,6 +11,7 @@ import {
 } from '@/components/ui/tooltip'
 import { formatNumber, formatPercent } from '@/lib/utils'
 import { GoldApi, type GoldApiResponse } from '@/api/gold-api'
+import { VerticalEdgeWidget } from '@/components/vertical-edge-widget'
 
 const GOLD_LINE_COLOR = '#ffc85b'
 
@@ -37,7 +37,6 @@ const EMPTY_GOLD_DATA: GoldApiResponse = {
 }
 
 export default function GoldWidgetView() {
-  useWidget()
   const goldChartRef = useRef<GoldChartHandle>(null)
   const [instrumentId] = useState('Au99.99')
   const [goldData, setGoldData] = useState<GoldApiResponse>(EMPTY_GOLD_DATA)
@@ -78,9 +77,25 @@ export default function GoldWidgetView() {
     [change, yesterdayClose]
   )
   const isUp = change >= 0
+  const changeColor = isUp ? '#e53935' : '#43a047'
+  const hasPrice = currentPrice > 0
 
   return (
-    <WidgetWrapper>
+    <VerticalEdgeWidget
+      storagePrefix="gold"
+      summaryLabel="黄金价格 AU99.99"
+      summary={(
+        <>
+          <span aria-label="品种">黄金</span>
+          <span className="font-semibold" style={{ color: GOLD_LINE_COLOR }} aria-label="黄金价格">
+            {currentPrice > 0 ? formatNumber(currentPrice, 2) : '--'}
+          </span>
+          <span style={{ color: changeColor }} aria-label="涨跌幅">
+            {currentPrice > 0 && yesterdayClose > 0 ? formatPercent(changeRatio) : '--'}
+          </span>
+        </>
+      )}
+    >
       <GoldGlobalStyle />
       <div
         className="w-full h-full flex flex-col"
@@ -111,13 +126,13 @@ export default function GoldWidgetView() {
                     className="text-2xl font-bold leading-none tabular-nums"
                     style={{ color: GOLD_LINE_COLOR }}
                   >
-                    {isUnavailable && currentPrice === 0 ? '行情暂不可用' : formatNumber(currentPrice, 2)}
+                    {hasPrice ? formatNumber(currentPrice, 2) : '--'}
                   </div>
                   <span
                     className="tabular-nums font-semibold text-xs"
-                    style={{ color: isUp ? '#e53935' : '#43a047' }}
+                    style={{ color: hasPrice ? changeColor : 'var(--widget-color, inherit)' }}
                   >
-                    {formatPercent(changeRatio)}
+                    {hasPrice ? formatPercent(changeRatio) : isUnavailable ? '暂不可用' : '加载中…'}
                   </span>
                 </div>
               </div>
@@ -125,34 +140,45 @@ export default function GoldWidgetView() {
             <TooltipContent
               side="bottom"
               sideOffset={6}
-              className="backdrop-blur-xl border !bg-black/55 !text-white/90 !border-white/10 shadow-lg rounded-lg px-2.5 py-2"
+              className="flex-col items-start backdrop-blur-xl border !bg-black/55 !text-white/90 !border-white/10 shadow-lg rounded-lg px-2.5 py-2"
             >
               <div className="text-[10px] tabular-nums grid grid-cols-3 gap-2 min-w-[120px]">
                 <div>
                   <div className="opacity-60 text-[9px]">昨收</div>
-                  <div className="font-semibold">{formatNumber(yesterdayClose, 2)}</div>
+                  <div className="font-semibold">{yesterdayClose > 0 ? formatNumber(yesterdayClose, 2) : '--'}</div>
                 </div>
                 <div>
                   <div className="opacity-60 text-[9px]">最高</div>
                   <div className="font-semibold" style={{ color: '#ef5350' }}>
-                    {formatNumber(goldData.max, 2)}
+                    {goldData.max > 0 ? formatNumber(goldData.max, 2) : '--'}
                   </div>
                 </div>
                 <div>
                   <div className="opacity-60 text-[9px]">最低</div>
                   <div className="font-semibold" style={{ color: '#66bb6a' }}>
-                    {formatNumber(goldData.min, 2)}
+                    {goldData.min > 0 ? formatNumber(goldData.min, 2) : '--'}
                   </div>
                 </div>
+              </div>
+              <div className="mt-1 text-[9px] opacity-70">
+                新浪财经 · 元/克
+                {goldData.delaystr && <div>{goldData.delaystr}</div>}
+                {goldData.chartDate && <div>分时交易日：{goldData.chartDate}</div>}
+                {isUnavailable && <div>{hasPrice ? '更新失败，保留上次行情' : '行情暂不可用'}</div>}
               </div>
             </TooltipContent>
           </Tooltip>
         </TooltipProvider>
 
-        <div className="flex-1 px-2 pt-1 pb-3 min-h-0">
+        <div className="relative flex-1 px-2 pt-1 pb-3 min-h-0">
           <GoldChart ref={goldChartRef} height={80} />
+          {goldData.chartStale && (
+            <span className="absolute bottom-1 left-2 text-[9px] opacity-70">
+              {goldData.data.length ? '走势图暂未更新' : '分时暂不可用'}
+            </span>
+          )}
         </div>
       </div>
-    </WidgetWrapper>
+    </VerticalEdgeWidget>
   )
 }

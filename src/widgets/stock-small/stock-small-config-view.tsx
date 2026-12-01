@@ -10,7 +10,7 @@ import { ArrowDown, ArrowUp } from 'lucide-react'
 import { StockSelect } from '@/components/stock-select'
 import { ExchangeTag } from '@/components/exchange-tag'
 import { cn } from '@/lib/utils'
-import type { Stock } from '@/model/stock'
+import type { Stock } from '@/model/Stock'
 
 const stockSmallThemeOption: WidgetThemeOption = {
   useGlobalTheme: true,

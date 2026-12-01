@@ -3,18 +3,21 @@ import { useEffect, useRef, useState } from 'react'
 import * as echarts from 'echarts'
 import Color from 'color'
 import type { EChartsType } from 'echarts'
-import { EastMoneyStockApi } from '@/api/eastmoney-stock-api'
+import type { StockType } from '@/model/Stock'
+import { StockApi } from '@/api/stock-api'
 import { useStockColorStore } from '@/store/use-stock-color-store'
 import { cn } from '@/lib/utils'
 
 interface StockChartProps {
   code: string
+  exchange?: string
+  type?: StockType
   height?: number
   refreshInterval?: number
   className?: string
 }
 
-export function StockChart({ code, height = 40, refreshInterval, className }: StockChartProps) {
+export function StockChart({ code, exchange, type, height = 40, refreshInterval, className }: StockChartProps) {
   const chartRef = useRef<HTMLDivElement>(null)
   const chartInstanceRef = useRef<EChartsType | null>(null)
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null)
@@ -117,7 +120,7 @@ export function StockChart({ code, height = 40, refreshInterval, className }: St
 
   const fetchData = React.useCallback(async () => {
     try {
-      const result = await EastMoneyStockApi.getQuotationMinute(code)
+      const result = await StockApi.getQuotationMinute({ code, exchange, type })
       const marketData = result.newMarketData.marketData
       if (marketData && marketData.length > 0) {
         const prices: (string | number)[] = []
@@ -137,7 +140,7 @@ export function StockChart({ code, height = 40, refreshInterval, className }: St
     catch (e) {
       // ignore
     }
-  }, [code, updateChart])
+  }, [code, exchange, type, updateChart])
 
   useEffect(() => {
     const cleanup = initChart()

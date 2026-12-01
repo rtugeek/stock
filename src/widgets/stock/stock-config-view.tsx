@@ -4,7 +4,7 @@ import type { ColumnDef } from '@tanstack/react-table'
 import { useWidgetStorage, useWidgetTheme, WidgetThemeForm, Window } from '@widget-js/react'
 import { useSelfSelectStockStore } from '@/store/use-self-select-stock-store'
 import { useStockColorStore } from '@/store/use-stock-color-store'
-import { EastMoneyStockApi } from '@/api/eastmoney-stock-api'
+import { StockApi } from '@/api/stock-api'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -23,7 +23,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ArrowDown, ArrowUp, ChevronDown, ChevronUp, Loader2, RefreshCw, Trash2 } from 'lucide-react'
 import { StockSelect } from '@/components/stock-select'
 import { cn, formatNumber } from '@/lib/utils'
-import type { Stock } from '@/model/stock'
+import type { Stock } from '@/model/Stock'
 
 const stockThemeOption: WidgetThemeOption = {
   useGlobalTheme: true,
@@ -67,7 +67,7 @@ export default function StockConfigView({ open = true, onOpenChange, onSave }: S
     setListLoading(true)
     try {
       const results = await Promise.allSettled(
-        stockList.map((stock) => EastMoneyStockApi.getByType<Stock>(stock.code, stock.type))
+        stockList.map((stock) => StockApi.getStock(stock))
       )
       const refreshed = stockList.map((original, index) => {
         const result = results[index]

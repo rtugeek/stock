@@ -1,4 +1,4 @@
-import type { Stock } from '@/model/stock'
+import type { Stock } from '@/model/Stock'
 import consola from 'consola'
 import localforage from 'localforage'
 

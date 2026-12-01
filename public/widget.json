@@ -1,6 +1,6 @@
 {
   "name": "cn.stocks.widget",
-  "version": "26.9.3",
+  "version": "26.12.1",
   "author": "Neo Fu",
   "homepage": "",
   "title": {
@@ -47,7 +47,7 @@
       "resizable": true,
       "path": "/widget/stock_small",
       "meta": {},
-      "backgroundThrottling": true,
+      "backgroundThrottling": false,
       "previewImage": "/preview_stock_small.png",
       "categories": [
         "utilities",
@@ -223,7 +223,7 @@
       "resizable": true,
       "path": "/widget/gold",
       "meta": {},
-      "backgroundThrottling": true,
+      "backgroundThrottling": false,
       "previewImage": "/preview_gold.png",
       "categories": [
         "finance"

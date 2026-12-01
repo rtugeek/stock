@@ -47,8 +47,15 @@ const GoldChart = forwardRef<GoldChartHandle, GoldChartProps>(function GoldChart
     const alphaColor = 'rgba(255,200,91,0)'
 
     const { data, currentPrice } = chartDataRef.current
-    const values = data.map((value) => Number(value)).filter(Number.isFinite)
+    const values = data.map((value) => Number(value)).filter(value => Number.isFinite(value) && value > 0)
     if (values.length === 0) return
+    if (values.length === 1) {
+      ctx.beginPath()
+      ctx.arc(W / 2, H / 2, 2, 0, Math.PI * 2)
+      ctx.fillStyle = lineColor
+      ctx.fill()
+      return
+    }
 
     const max = Math.max(...values)
     const min = Math.min(...values)

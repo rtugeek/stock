@@ -1,6 +1,6 @@
 import { lazy, Suspense } from 'react'
 import type { RouteObject } from 'react-router-dom'
-import MetalWidget from './metal.widget'
+import MetalWidget from './Metal.widget'
 
 const MetalWidgetView = lazy(() => import('./metal-widget-view'))
 const MetalConfigView = lazy(() => import('./metal-config-view'))

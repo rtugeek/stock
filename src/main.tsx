@@ -2,7 +2,7 @@ import ReactDOM from 'react-dom/client'
 import { StrictMode } from 'react'
 
 import ErrorBoundary from '@/components/error-boundary'
-import App from './app'
+import App from './App'
 import '@widget-js/react/style.css'
 import './assets/main.css'
 const rootEl = document.getElementById('root')

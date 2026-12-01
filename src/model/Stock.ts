@@ -1,4 +1,4 @@
-import type { StockType } from '@/api/eastmoney-stock-api'
+export type StockType = 'index' | 'fund' | 'stock' | 'block'
 
 export interface Stock {
   code: string

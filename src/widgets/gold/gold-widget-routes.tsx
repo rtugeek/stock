@@ -1,6 +1,6 @@
 import { lazy, Suspense } from 'react'
 import type { RouteObject } from 'react-router-dom'
-import GoldWidget from './gold.widget'
+import GoldWidget from './Gold.widget'
 
 const GoldWidgetView = lazy(() => import('./gold-widget-view'))
 const GoldConfigView = lazy(() => import('./gold-config-view'))

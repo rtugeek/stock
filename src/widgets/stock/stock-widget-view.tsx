@@ -4,10 +4,10 @@ import styled, { createGlobalStyle, keyframes } from 'styled-components'
 import { ArrowLeftRight, RefreshCw, Settings } from 'lucide-react'
 import { useSelfSelectStockStore } from '@/store/use-self-select-stock-store'
 import { useStockColorStore } from '@/store/use-stock-color-store'
-import type { Stock } from '@/model/stock'
+import type { Stock } from '@/model/Stock'
 import Sortable from 'sortablejs'
 import { WidgetApi } from '@widget-js/core'
-import { EastMoneyStockApi } from '@/api/eastmoney-stock-api'
+import { StockApi } from '@/api/stock-api'
 import { useInterval } from '@/hooks/use-interval'
 import StockItem, { type StockMetricMode } from './stock-item'
 
@@ -81,7 +81,7 @@ export default function StockWidgetView() {
     setLoading(true)
     try {
       const results = await Promise.allSettled(
-        stockList.map((stock) => EastMoneyStockApi.getByType<Stock>(stock.code, stock.type))
+        stockList.map((stock) => StockApi.getStock(stock))
       )
       const refreshed = stockList.map((original, index) => {
         const result = results[index]
@@ -183,6 +183,7 @@ export default function StockWidgetView() {
               idx={idx}
               isLast={idx === localStocks.length - 1}
               metricMode={metricMode}
+              refreshInterval={refreshInterval}
               getColorByValue={getColorByValue}
             />
           ))}

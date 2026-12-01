@@ -1,4 +1,4 @@
-import { Widget, WidgetKeyword } from '@widget-js/core'
+import { DeployMode, Widget, WidgetKeyword } from '@widget-js/core'
 
 const StockSmallWidget = new Widget({
   name: 'cn.stocks.widget.stock_small',
@@ -13,6 +13,8 @@ const StockSmallWidget = new Widget({
   maxWidth: 2,
   minHeight: 2,
   maxHeight: 2,
+  supportDeployMode: DeployMode.NORMAL | DeployMode.OVERLAP,
+  backgroundThrottling: false,
   previewImage: '/preview_stock_small.png',
   socialLinks: [
     { name: 'github', link: 'https://github.com/rtugeek/stock' },

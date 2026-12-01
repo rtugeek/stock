@@ -1,6 +1,6 @@
 import * as React from 'react'
 import { TrendingUp, TrendingDown } from 'lucide-react'
-import type { Stock } from '@/model/stock'
+import type { Stock } from '@/model/Stock'
 import { ExchangeTag } from '@/components/exchange-tag'
 import { useStockColorStore } from '@/store/use-stock-color-store'
 import { cn } from '@/lib/utils'

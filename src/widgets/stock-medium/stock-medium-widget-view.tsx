@@ -2,10 +2,10 @@ import { useCallback, useEffect, useState } from 'react'
 import { WidgetWrapper } from '@widget-js/react'
 import { createGlobalStyle } from 'styled-components'
 import { useStockColorStore } from '@/store/use-stock-color-store'
-import { BaiDuStockApi } from '@/api/bai-du-stock-api'
+import { StockApi } from '@/api/stock-api'
 import { useInterval } from '@/hooks/use-interval'
 import { formatNumber, formatPercent } from '@/lib/utils'
-import type { Stock } from '@/model/stock'
+import type { Stock } from '@/model/Stock'
 
 const StockMediumGlobalStyle = createGlobalStyle`
 
@@ -62,16 +62,15 @@ export default function StockMediumWidgetView() {
     setLoading(true)
     try {
       const results = await Promise.allSettled(
-        INDEX_CODES.map((code) => BaiDuStockApi.getIndex(code))
+        INDEX_CODES.map((code) => StockApi.getIndex(code))
       )
-      const merged = INDEX_CODES.map((code, i) => {
+      setIndexData(previous => INDEX_CODES.map((code, i) => {
         const result = results[i]
         if (result.status === 'fulfilled' && result.value) {
           return result.value
         }
-        return createPlaceholder(code)
-      })
-      setIndexData(merged)
+        return previous.find(stock => stock.code === code) ?? createPlaceholder(code)
+      }))
     } finally {
       setLoading(false)
     }

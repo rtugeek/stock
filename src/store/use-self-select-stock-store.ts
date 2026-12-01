@@ -1,6 +1,6 @@
 import { create } from 'zustand'
-import type { Stock } from '@/model/stock'
-import type { StockType } from '@/api/bai-du-stock-api'
+import type { Stock } from '@/model/Stock'
+import type { StockType } from '@/model/Stock'
 import { selfSelectStockRepository } from '@/data/self-select-stock-repository'
 
 interface BroadcastEvent {

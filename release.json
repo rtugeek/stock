@@ -1,5 +1,6 @@
 {
-  "host": ["mine"],
+  "$schema": "https://raw.githubusercontent.com/rtugeek/release/refs/heads/master/release.schema.json",
+  "host": ["jd"],
   "steps": [
     {
       "type": "upload",
@@ -8,7 +9,7 @@
     },
     {
       "type": "upload",
-      "local": "./dist/stock_v26_9_3.zip",
+      "local": "./dist/stock_v26_12_1.zip",
       "remote": "/www/wwwroot/widgetjs.cn/stock/widget.zip"
     }
   ]

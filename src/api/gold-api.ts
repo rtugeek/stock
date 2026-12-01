@@ -1,14 +1,10 @@
 import axios from 'axios'
 
-const EAST_MONEY_QUOTE_URL = 'https://push2.eastmoney.com/api/qt/stock/get'
-const EAST_MONEY_TRENDS_URL = 'https://push2his.eastmoney.com/api/qt/stock/trends2/get'
-const EAST_MONEY_HEADERS = {
-  'x-custom-referer': 'push2.eastmoney.com',
-} as const
+const SINA_QUOTE_URL = 'https://hq.sinajs.cn/'
+const SINA_MINUTE_URL = 'https://stock2.finance.sina.com.cn/futures/api/jsonp.php/var%20goldMinute=/SpotService.getMinLine'
+const SINA_REFERER = 'https://finance.sina.com.cn/'
 const CACHE_TTL = 5000
-
-const quotationCache = new Map<string, { data: GoldApiResponse; fetchedAt: number }>()
-const pendingRequests = new Map<string, Promise<GoldApiResponse>>()
+const CHART_CACHE_TTL = 60_000
 
 const INSTRUMENT_CODES: Record<string, string> = {
   'Au99.99': 'AU9999',
@@ -18,120 +14,142 @@ const INSTRUMENT_CODES: Record<string, string> = {
   'mAu(T+D)': 'MAUTD',
 }
 
-interface EastMoneyQuote {
-  f43: number
-  f44: number
-  f45: number
-  f46: number
-  f57: string
-  f58: string
-  f60: number
-  f86: number
+interface GoldSeries {
+  times: string[]
+  data: string[]
+  chartDate: string
 }
 
-interface EastMoneyResponse<T> {
-  rc: number
-  data: T | null
+interface CachedSeries {
+  series?: GoldSeries
+  stale: boolean
+  expires: number
 }
 
-interface EastMoneyTrends {
-  trends: string[]
+const quotationCache = new Map<string, { data: GoldApiResponse; expires: number }>()
+const pendingRequests = new Map<string, Promise<GoldApiResponse>>()
+const seriesCache = new Map<string, CachedSeries>()
+
+function requestHeaders(): Record<string, string> {
+  // Widget's host translates this header into Referer; browsers cannot set Referer directly.
+  return typeof window === 'undefined'
+    ? { Referer: SINA_REFERER }
+    : { 'x-custom-referer': SINA_REFERER }
 }
 
-function toPrice(value: number): number {
-  return value / 100
+function positivePrice(value: unknown): number | undefined {
+  if (typeof value !== 'string' && typeof value !== 'number') return undefined
+  if (typeof value === 'string' && !/^\d+(?:\.\d+)?$/.test(value.trim())) return undefined
+  const price = Number(value)
+  return Number.isFinite(price) && price > 0 ? price : undefined
 }
 
-function getSecurityId(instrumentId: string): string {
-  const code = INSTRUMENT_CODES[instrumentId]
-  if (!code) {
-    throw new Error(`Unsupported gold instrument: ${instrumentId}`)
+function validDate(value: unknown): value is string {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false
+  const date = new Date(`${value}T00:00:00Z`)
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value
+}
+
+function responseText(value: unknown): string {
+  if (typeof value === 'string') return value
+  if (value instanceof ArrayBuffer || ArrayBuffer.isView(value)) {
+    return new TextDecoder('gb18030').decode(value)
   }
-  return `118.${code}`
+  throw new Error('Invalid Sina gold response')
+}
+
+function parseQuote(payload: unknown, symbol: string) {
+  const match = new RegExp(`^\\s*var\\s+hq_str_gds_${symbol}\\s*=\\s*"([^"]*)";\\s*$`).exec(responseText(payload))
+  const fields = match?.[1].split(',') ?? []
+  const latestPrice = positivePrice(fields[0])
+  const max = positivePrice(fields[4])
+  const min = positivePrice(fields[5])
+  const yesterdayClose = positivePrice(fields[7])
+  if (!latestPrice || !max || !min || !yesterdayClose || min > max
+    || !validDate(fields[12]) || !/^(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d$/.test(fields[6] ?? '')) {
+    throw new Error(`Sina gold quote is unavailable: ${symbol}`)
+  }
+  // gds spot prices are already RMB per gram; they must not be divided by 100.
+  return { latestPrice, min, max, yesterdayClose, delaystr: `${fields[12]} ${fields[6]}` }
+}
+
+function parseSeries(payload: unknown): GoldSeries {
+  // Parse only JSON inside the known assignment. Never execute provider JavaScript.
+  const match = /\bvar\s+goldMinute\s*=\s*\(([\s\S]*)\);?\s*$/.exec(responseText(payload))
+  if (!match) throw new Error('Invalid Sina gold minute response')
+  const rows: unknown = JSON.parse(match[1])
+  if (!Array.isArray(rows)) throw new Error('Gold intraday data is unavailable')
+  const chartDate: unknown = rows.find(row => Array.isArray(row) && validDate(row[5]))?.[5]
+  if (!validDate(chartDate)) throw new Error('Gold intraday trading date is unavailable')
+
+  const points = new Map<string, string>()
+  for (const row of rows) {
+    if (!Array.isArray(row) || typeof row[0] !== 'string'
+      || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(row[0])) continue
+    const price = positivePrice(row[1])
+    if (price !== undefined) points.set(row[0], price.toFixed(2))
+  }
+  if (!points.size) throw new Error('Gold intraday prices are unavailable')
+  // Keep the feed's session order: evening, midnight, then daytime.
+  return { times: [...points.keys()], data: [...points.values()], chartDate }
+}
+
+async function getSeries(instrumentId: string, symbol: string): Promise<CachedSeries> {
+  const cached = seriesCache.get(instrumentId)
+  if (cached && cached.expires > Date.now()) return cached
+  let result: CachedSeries
+  try {
+    const response = await axios.get(SINA_MINUTE_URL, {
+      headers: requestHeaders(),
+      params: { symbol },
+      responseType: 'text',
+      timeout: 5000,
+    })
+    result = { series: parseSeries(response.data), stale: false, expires: Date.now() + CHART_CACHE_TTL }
+  } catch (error) {
+    console.warn('Gold intraday data is unavailable:', error instanceof Error ? error.message : String(error))
+    // Failed chart requests neither erase the last real series nor block a valid quote.
+    result = { series: cached?.series, stale: true, expires: Date.now() + CHART_CACHE_TTL }
+  }
+  seriesCache.set(instrumentId, result)
+  return result
 }
 
 export class GoldApi {
-  static async quotations(instrumentId: string = 'Au99.99'): Promise<GoldApiResponse> {
+  static async quotations(instrumentId = 'Au99.99'): Promise<GoldApiResponse> {
+    const symbol = Object.prototype.hasOwnProperty.call(INSTRUMENT_CODES, instrumentId) ? INSTRUMENT_CODES[instrumentId] : undefined
+    if (!symbol) throw new Error(`Unsupported gold instrument: ${instrumentId}`)
     const cached = quotationCache.get(instrumentId)
-    if (cached && Date.now() - cached.fetchedAt < CACHE_TTL) {
-      return cached.data
-    }
-
+    if (cached && cached.expires > Date.now()) return cached.data
     const pending = pendingRequests.get(instrumentId)
     if (pending) return pending
 
-    const requestedAt = Date.now()
-    const request = this.fetchQuotations(instrumentId)
-      .then((data) => {
-        quotationCache.set(instrumentId, { data, fetchedAt: requestedAt })
+    const request = this.fetchQuotations(instrumentId, symbol)
+      .then(data => {
+        quotationCache.set(instrumentId, { data, expires: Date.now() + CACHE_TTL })
         return data
       })
-      .finally(() => {
-        pendingRequests.delete(instrumentId)
-      })
-
+      .finally(() => pendingRequests.delete(instrumentId))
     pendingRequests.set(instrumentId, request)
     return request
   }
 
-  private static async fetchQuotations(instrumentId: string): Promise<GoldApiResponse> {
-    const secid = getSecurityId(instrumentId)
-    const quoteResponse = await axios.get<EastMoneyResponse<EastMoneyQuote>>(
-      EAST_MONEY_QUOTE_URL,
-      {
-        headers: EAST_MONEY_HEADERS,
-        params: {
-          secid,
-          fields: 'f43,f44,f45,f46,f57,f58,f60,f86',
-        },
-        timeout: 10000,
-      }
-    )
-
-    const quote = quoteResponse.data.data
-    if (quoteResponse.data.rc !== 0 || !quote) {
-      throw new Error('Gold quote data is unavailable')
-    }
-
-    let trends: string[] = []
-    try {
-      const trendsResponse = await axios.get<EastMoneyResponse<EastMoneyTrends>>(
-        EAST_MONEY_TRENDS_URL,
-        {
-          headers: EAST_MONEY_HEADERS,
-          params: {
-            secid,
-            fields1: 'f1,f2,f3,f4,f5,f6,f7,f8,f9,f10,f11,f12,f13',
-            fields2: 'f51,f52,f53,f54,f55,f56,f57,f58',
-            ndays: 1,
-            iscr: 0,
-          },
-          timeout: 10000,
-        }
-      )
-      if (trendsResponse.data.rc === 0) {
-        trends = trendsResponse.data.data?.trends ?? []
-      }
-    } catch (error) {
-      console.warn('Gold intraday trends are unavailable', error)
-    }
-
-    const points = trends
-      .map((item) => item.split(','))
-      .filter((item) => item.length >= 3 && Number.isFinite(Number(item[2])))
-    const times = points.map((item) => item[0].slice(11, 16))
-    const data = points.map((item) => Number(item[2]).toFixed(2))
-    const latestTime = points.at(-1)?.[0] ?? new Date(quote.f86 * 1000).toLocaleString('sv-SE')
-
+  private static async fetchQuotations(instrumentId: string, symbol: string): Promise<GoldApiResponse> {
+    const response = await axios.get(SINA_QUOTE_URL, {
+      headers: requestHeaders(),
+      params: { list: `gds_${symbol}` },
+      responseType: 'arraybuffer',
+      timeout: 8000,
+    })
+    const quote = parseQuote(response.data, symbol)
+    const { series, stale } = await getSeries(instrumentId, symbol)
     return {
-      times,
-      data,
-      min: toPrice(quote.f45),
-      max: toPrice(quote.f44),
+      ...quote,
+      times: series?.times ?? [],
+      data: series?.data ?? [],
       heyue: instrumentId,
-      delaystr: latestTime,
-      latestPrice: toPrice(quote.f43),
-      yesterdayClose: toPrice(quote.f60),
+      chartDate: series?.chartDate,
+      chartStale: stale,
     }
   }
 }
@@ -145,4 +163,6 @@ export interface GoldApiResponse {
   delaystr: string
   latestPrice: number
   yesterdayClose: number
+  chartDate?: string
+  chartStale?: boolean
 }

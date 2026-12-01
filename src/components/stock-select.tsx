@@ -1,8 +1,8 @@
 import * as React from 'react'
 import { useState, useRef, useEffect } from 'react'
 import { TrendingUp, TrendingDown, Loader2 } from 'lucide-react'
-import type { Stock } from '@/model/stock'
-import { BaiDuStockApi } from '@/api/bai-du-stock-api'
+import type { Stock } from '@/model/Stock'
+import { StockApi } from '@/api/stock-api'
 import { Input } from '@/components/ui/input'
 import { ExchangeTag } from '@/components/exchange-tag'
 import { useStockColorStore } from '@/store/use-stock-color-store'
@@ -29,9 +29,10 @@ export function StockSelect({
   const [showDropdown, setShowDropdown] = useState(false)
   const containerRef = useRef<HTMLDivElement>(null)
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const searchIdRef = useRef(0)
   const { getColorByValue } = useStockColorStore()
 
-  const search = async (query: string) => {
+  const search = async (query: string, searchId: number) => {
     if (!query.trim()) {
       setOptions([])
       setShowDropdown(false)
@@ -40,35 +41,40 @@ export function StockSelect({
 
     setLoading(true)
     try {
-      const res = await BaiDuStockApi.selfSelect(query)
-      const results: Stock[] = (res.ResultCode === '0' && res.Result?.stock) ? res.Result.stock : []
+      const results = await StockApi.search(query)
+      if (searchId !== searchIdRef.current) return
       setOptions(results)
       setShowDropdown(results.length > 0)
     }
     catch {
+      if (searchId !== searchIdRef.current) return
       setOptions([])
+      setShowDropdown(false)
     }
     finally {
-      setLoading(false)
+      if (searchId === searchIdRef.current) setLoading(false)
     }
   }
 
   useEffect(() => {
+    const searchId = ++searchIdRef.current
     if (debounceRef.current) {
       clearTimeout(debounceRef.current)
     }
 
     if (keyword.trim()) {
       debounceRef.current = setTimeout(() => {
-        search(keyword)
+        void search(keyword, searchId)
       }, 300)
     }
     else {
       setOptions([])
       setShowDropdown(false)
+      setLoading(false)
     }
 
     return () => {
+      searchIdRef.current++
       if (debounceRef.current) clearTimeout(debounceRef.current)
     }
   }, [keyword])
@@ -134,7 +140,7 @@ export function StockSelect({
 
             return (
               <div
-                key={stock.code}
+                key={`${stock.exchange}:${stock.type}:${stock.code}`}
                 className={cn(
                   'flex items-center gap-2 px-2 py-2 transition-colors',
                   exists

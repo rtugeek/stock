@@ -1,7 +1,7 @@
 {
   "name": "stock-widget",
   "type": "module",
-  "version": "26.9.3",
+  "version": "26.12.1",
   "private": true,
   "packageManager": "pnpm@9.15.2",
   "scripts": {
